@@ -59,6 +59,26 @@ it("exports the completed request snapshot after parameters change", async () =>
   click.mockRestore();
 });
 
+it.each(["JSON", "CSV"])("blocks the %s download and explains a missing scenario P&L", async (format) => {
+  vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue({
+    ...output,
+    scenario_grid: { iv_values: [0.2], spot: [100], pnl: JSON.parse("[[null]]") },
+  });
+  const createObjectURL = vi.fn(() => "blob:invalid-export");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = vi.fn();
+  });
+  try {
+    render(<OptionsLab />); await tick();
+    fireEvent.click(screen.getByRole("button", { name: `Export ${format}` }));
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/scenario P&L must contain finite numbers/i);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("sends saved legs with the current strategy and displays server comparisons", async () => {
   vi.mocked(api.analyzeOptionsPayoff).mockResolvedValue({ ...output, comparisons: [{
     left_label: "Strategy 1", right_label: "Current strategy", status: "ok",
