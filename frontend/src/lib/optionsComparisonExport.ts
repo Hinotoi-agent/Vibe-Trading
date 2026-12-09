@@ -47,6 +47,7 @@ function resolvePair(
   const targetIndex = baselineIndex === 0 ? 1 : 0;
   const baseline = request.strategies[baselineIndex];
   const target = request.strategies[targetIndex];
+  if (baseline.name === target.name) throw new Error("comparison requires distinct strategy keys");
   if (context.target_key !== target.name) throw new Error("comparison target key does not match the request");
   if (
     result.comparison.baseline_index !== baselineIndex
@@ -62,6 +63,20 @@ function resolvePair(
     throw new Error("comparison pair labels must be strings");
   }
   return { baselineName: baseline.name, targetName: target.name };
+}
+
+// JSON retains all series; CSV displays only the selected pair and target delta.
+function validateSeries<T>(
+  series: Record<string, T>,
+  required: string[],
+  field: string,
+  check: (values: T, name: string) => void,
+): void {
+  if (!series || typeof series !== "object" || Array.isArray(series)) throw new Error(`${field} must be a series map`);
+  for (const key of required) {
+    if (!Object.prototype.hasOwnProperty.call(series, key)) throw new Error(`${field} is missing ${key}`);
+  }
+  for (const [key, values] of Object.entries(series)) check(values, `${field}.${key}`);
 }
 
 function validateCurve(values: unknown, spotCount: number, name: string): void {
@@ -98,12 +113,11 @@ function validateComparison(
   const pair = resolvePair(request, result, context);
   const expiry = result.expiry_curve;
   assertFiniteVector(expiry.spot, "expiry spot");
-  const baselineExpiry = expiry.pnl[pair.baselineName];
-  const targetExpiry = expiry.pnl[pair.targetName];
-  const deltaExpiry = expiry.delta_to_baseline[pair.targetName];
-  validateCurve(baselineExpiry, expiry.spot.length, "baseline");
-  validateCurve(targetExpiry, expiry.spot.length, "target");
-  validateCurve(deltaExpiry, expiry.spot.length, "delta_to_baseline");
+  const pnlKeys = [pair.baselineName, pair.targetName];
+  const deltaKeys = [pair.targetName];
+  const checkCurve = (values: number[], name: string) => validateCurve(values, expiry.spot.length, name);
+  validateSeries(expiry.pnl, pnlKeys, "expiry pnl", checkCurve);
+  validateSeries(expiry.delta_to_baseline, deltaKeys, "expiry delta_to_baseline", checkCurve);
 
   const scenario = result.scenario_grid;
   assertFiniteVector(scenario.iv_values, "scenario IV");
@@ -111,9 +125,10 @@ function validateComparison(
   if (scenario.spot.length !== expiry.spot.length || scenario.spot.some((spot, index) => spot !== expiry.spot[index])) {
     throw new Error("scenario grid and expiry curve must share one spot grid");
   }
-  validateScenarioRows(scenario.pnl[pair.baselineName], scenario.iv_values.length, scenario.spot.length, "baseline");
-  validateScenarioRows(scenario.pnl[pair.targetName], scenario.iv_values.length, scenario.spot.length, "target");
-  validateScenarioRows(scenario.delta_to_baseline[pair.targetName], scenario.iv_values.length, scenario.spot.length, "delta_to_baseline");
+  const checkRows = (rows: number[][], name: string) =>
+    validateScenarioRows(rows, scenario.iv_values.length, scenario.spot.length, name);
+  validateSeries(scenario.pnl, pnlKeys, "scenario pnl", checkRows);
+  validateSeries(scenario.delta_to_baseline, deltaKeys, "scenario delta_to_baseline", checkRows);
   return pair;
 }
 

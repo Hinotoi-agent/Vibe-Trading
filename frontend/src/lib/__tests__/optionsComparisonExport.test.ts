@@ -141,6 +141,51 @@ describe("options strategy comparison export", () => {
     expect(() => buildOptionsStrategyComparisonCsv(request, invalid, context)).toThrow(/finite numbers/);
   });
 
+  it.each(["pnl", "delta_to_baseline"] as const)("checks additional expiry %s values in both exports", async (field) => {
+    const { buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson } = await import("../optionsComparisonExport");
+    const invalid = structuredClone(result);
+    const key = field === "pnl" ? "extra-series" : result.comparison.baseline_name;
+    invalid.expiry_curve[field][key] = JSON.parse('[0, null]');
+    for (const build of [buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson]) {
+      expect(() => build(request, invalid, context)).toThrow(/expiry.*finite numbers/);
+    }
+  });
+
+  it.each(["pnl", "delta_to_baseline"] as const)("checks additional scenario %s rows in both exports", async (field) => {
+    const { buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson } = await import("../optionsComparisonExport");
+    const invalid = structuredClone(result);
+    const key = field === "pnl" ? "extra-series" : result.comparison.baseline_name;
+    invalid.scenario_grid[field][key] = [[0, 0], [0]];
+    for (const build of [buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson]) {
+      expect.soft(() => build(request, invalid, context)).toThrow(/scenario grid dimensions/);
+    }
+  });
+
+  it("rejects two strategies that would read the same P&L series", async () => {
+    const { buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson } = await import("../optionsComparisonExport");
+    const ambiguous = { ...request, strategies: request.strategies.map((s) => ({ ...s, name: context.target_key })) };
+    const response = { ...result, comparison: { ...result.comparison, baseline_name: context.target_key } };
+    for (const build of [buildOptionsStrategyComparisonCsv, buildOptionsStrategyComparisonJson]) {
+      expect.soft(() => build(ambiguous, response, context)).toThrow(/distinct strategy keys/);
+    }
+  });
+
+  it.each([0, 1])("keeps optional baseline deltas out of CSV with baseline at index %i", async (index) => {
+    const { buildOptionsStrategyComparisonCsv: csv, buildOptionsStrategyComparisonJson: snapshot } = await import("../optionsComparisonExport");
+    const req = { ...request, baseline_index: index, strategies: index === 1 ? request.strategies : [...request.strategies].reverse() };
+    const minimal = { ...result, comparison: { ...result.comparison, baseline_index: index } };
+    const full = structuredClone(minimal);
+    const baseline = full.comparison.baseline_name;
+    full.expiry_curve.delta_to_baseline[baseline] = [0, 0];
+    full.scenario_grid.delta_to_baseline[baseline] = [[0, 0], [0, 0]];
+    // Labels are for display. Only the strategy keys must be distinct.
+    const pair = { ...context, baseline_label: "Saved", target_label: "Saved" };
+    expect(JSON.parse(snapshot(req, minimal, pair)).result).toEqual(minimal);
+    expect(JSON.parse(snapshot(req, full, pair)).result).toEqual(full);
+    expect(csv(req, full, pair)).toBe(csv(req, minimal, pair));
+    expect(csv(req, full, pair)).toContain("expiry,,80,Saved,-150,Saved,-100,50");
+  });
+
   it("quotes pair labels without allowing spreadsheet formulas", async () => {
     const { buildOptionsStrategyComparisonCsv } = await import("../optionsComparisonExport");
 

@@ -153,6 +153,29 @@ it("shows a bounded error and retries the same comparison", async () => {
   expect(api.compareOptionsStrategies).toHaveBeenCalledTimes(2);
 });
 
+it.each(["JSON", "CSV"])("blocks a %s download when the unplotted baseline delta is malformed", async (format) => {
+  vi.mocked(api.compareOptionsStrategies).mockImplementation(async (request) => {
+    const response = output(request);
+    response.scenario_grid.delta_to_baseline[response.comparison.baseline_name] = JSON.parse("[[0, null]]");
+    return response;
+  });
+  const createObjectURL = vi.fn(() => "blob:comparison");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = vi.fn();
+  });
+  try {
+    render(<StrategyScenarioComparison request={request} />);
+    openComparison();
+    const area = await screen.findByTestId("comparison-export");
+    fireEvent.click(within(area).getByRole("button", { name: `Export ${format}` }));
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/delta_to_baseline.*finite numbers/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("exports only the accepted comparison snapshot with its reversed pair labels", async () => {
   let resolveSecond!: (value: OptionsStrategyCompareResponse) => void;
   vi.mocked(api.compareOptionsStrategies)
