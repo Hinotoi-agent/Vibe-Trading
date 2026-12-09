@@ -132,6 +132,15 @@ describe("options strategy comparison export", () => {
     })).toThrow("source_request");
   });
 
+  it("rejects a non-numeric comparison delta in both downloads", async () => {
+    const { buildOptionsStrategyComparisonJson, buildOptionsStrategyComparisonCsv } = await import("../optionsComparisonExport");
+    const invalid = structuredClone(result);
+    invalid.scenario_grid.delta_to_baseline["strategy-0"][0] = JSON.parse('[50, null]');
+
+    expect(() => buildOptionsStrategyComparisonJson(request, invalid, context)).toThrow(/finite numbers/);
+    expect(() => buildOptionsStrategyComparisonCsv(request, invalid, context)).toThrow(/finite numbers/);
+  });
+
   it("quotes pair labels without allowing spreadsheet formulas", async () => {
     const { buildOptionsStrategyComparisonCsv } = await import("../optionsComparisonExport");
 

@@ -117,14 +117,21 @@ describe("options analysis export", () => {
     ]);
   });
 
-  it("allows an explicitly empty scenario grid while keeping expiry data", async () => {
-    const { buildOptionsScenarioCsv } = await import("../optionsExport");
+  it("allows an empty scenario grid in JSON and CSV but rejects an empty-string P&L matrix", async () => {
+    const { buildOptionsAnalysisJson, buildOptionsScenarioCsv } = await import("../optionsExport");
     const expiryOnly: OptionsPayoffResponse = {
       ...result,
       scenario_grid: { iv_values: [], spot: [], pnl: [] },
     };
+    const malformed = {
+      ...expiryOnly,
+      scenario_grid: { ...expiryOnly.scenario_grid, pnl: JSON.parse('""') },
+    };
 
+    expect(JSON.parse(buildOptionsAnalysisJson(request, expiryOnly)).result).toEqual(expiryOnly);
     expect(buildOptionsScenarioCsv(expiryOnly).trimEnd().split("\n")).toHaveLength(3);
+    expect(() => buildOptionsAnalysisJson(request, malformed)).toThrow("scenario grid P&L must be an array of rows");
+    expect(() => buildOptionsScenarioCsv(malformed)).toThrow("scenario grid P&L must be an array of rows");
   });
 
   it("keeps alternatives, their grids, and every comparison outcome in the CSV", async () => {
@@ -186,6 +193,19 @@ describe("options analysis export", () => {
     };
     expect(() => buildOptionsAnalysisJson(comparedRequest, missing)).toThrow("Alt A");
     expect(() => buildOptionsScenarioCsv(missing, comparedRequest)).toThrow("Alt A");
+  });
+
+  it("rejects JSON nulls and numeric strings in otherwise aligned grids", async () => {
+    const { buildOptionsAnalysisJson, buildOptionsScenarioCsv } = await import("../optionsExport");
+    const corrupt = structuredClone(comparedResult);
+    const alternative = corrupt.alternatives![0];
+    alternative.scenario_grid!.pnl[0] = JSON.parse('[null, 390]');
+    const badAxis = { ...result, scenario_grid: { ...result.scenario_grid, iv_values: JSON.parse('["0.2", 0.4]') } };
+
+    for (const invalid of [corrupt, badAxis]) {
+      expect(() => buildOptionsAnalysisJson(comparedRequest, invalid)).toThrow(/finite numbers/);
+      expect(() => buildOptionsScenarioCsv(invalid, comparedRequest)).toThrow(/finite numbers/);
+    }
   });
 
   it("refuses non-finite values and mismatched expiry arrays", async () => {

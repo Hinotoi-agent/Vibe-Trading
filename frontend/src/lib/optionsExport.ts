@@ -1,5 +1,5 @@
 import type { OptionsPayoffRequest, OptionsPayoffResponse } from "./options";
-import { assertFiniteNumbers, csvText } from "./exportUtils";
+import { assertFiniteNumbers, assertFiniteVector, csvText } from "./exportUtils";
 
 export const OPTIONS_ANALYSIS_FORMAT = "vibe-options-analysis-v1";
 
@@ -30,6 +30,14 @@ function validateGrids(result: Partial<GridResult>, name = "analysis"): asserts 
   if (!expiry || !scenario) {
     throw new Error(`${name} is missing curve data`);
   }
+  assertFiniteVector(expiry.spot, `${name} expiry spot`);
+  assertFiniteVector(expiry.pnl, `${name} expiry P&L`);
+  assertFiniteVector(scenario.iv_values, `${name} scenario IV`);
+  assertFiniteVector(scenario.spot, `${name} scenario spot`);
+  if (!Array.isArray(scenario.pnl)) {
+    throw new Error(`${name} scenario grid P&L must be an array of rows`);
+  }
+  for (const row of scenario.pnl) assertFiniteVector(row, `${name} scenario P&L`);
   if (expiry.spot.length !== expiry.pnl.length) {
     throw new Error(`${name} expiry curve spot and P&L lengths differ`);
   }

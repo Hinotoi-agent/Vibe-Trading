@@ -3,7 +3,7 @@ import type {
   OptionsStrategyCompareRequest,
   OptionsStrategyCompareResponse,
 } from "./options";
-import { assertFiniteNumbers, csvText } from "./exportUtils";
+import { assertFiniteNumbers, assertFiniteVector, csvText } from "./exportUtils";
 
 export const OPTIONS_STRATEGY_COMPARISON_FORMAT = "vibe-options-strategy-comparison-v1";
 
@@ -68,6 +68,7 @@ function validateCurve(values: unknown, spotCount: number, name: string): void {
   if (!Array.isArray(values) || values.length !== spotCount) {
     throw new Error(`${name} expiry curve length differs from spot`);
   }
+  assertFiniteVector(values, `${name} expiry curve`);
 }
 
 function validateScenarioRows(
@@ -83,6 +84,7 @@ function validateScenarioRows(
   ) {
     throw new Error(`${name} scenario grid dimensions differ from IV and spot`);
   }
+  for (const row of values) assertFiniteVector(row, `${name} scenario grid`);
 }
 
 function validateComparison(
@@ -95,6 +97,7 @@ function validateComparison(
   assertFiniteNumbers(context.source_request, "source_request");
   const pair = resolvePair(request, result, context);
   const expiry = result.expiry_curve;
+  assertFiniteVector(expiry.spot, "expiry spot");
   const baselineExpiry = expiry.pnl[pair.baselineName];
   const targetExpiry = expiry.pnl[pair.targetName];
   const deltaExpiry = expiry.delta_to_baseline[pair.targetName];
@@ -103,6 +106,8 @@ function validateComparison(
   validateCurve(deltaExpiry, expiry.spot.length, "delta_to_baseline");
 
   const scenario = result.scenario_grid;
+  assertFiniteVector(scenario.iv_values, "scenario IV");
+  assertFiniteVector(scenario.spot, "scenario spot");
   if (scenario.spot.length !== expiry.spot.length || scenario.spot.some((spot, index) => spot !== expiry.spot[index])) {
     throw new Error("scenario grid and expiry curve must share one spot grid");
   }
